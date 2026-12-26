@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Acompanhamento de Matemática</title>
     <style>
+      * {
+        box-sizing: border-box;
+      }
       body {
         font-family: Arial, sans-serif;
         margin: 0;
@@ -20,6 +23,10 @@
         margin: 0 auto;
         box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
       }
+      h2 {
+        font-size: 18px;
+        margin: 24px 0 8px;
+      }
       button {
         padding: 12px 18px;
         font-size: 16px;
@@ -28,6 +35,10 @@
         background: #1a73e8;
         color: #fff;
         cursor: pointer;
+      }
+      button:disabled {
+        background: #9bbdf0;
+        cursor: default;
       }
       table {
         border-collapse: collapse;
@@ -42,6 +53,36 @@
       .erro {
         color: #b00020;
         min-height: 1em;
+      }
+      .ok {
+        color: #0b6b3a;
+        min-height: 1em;
+      }
+      .campo {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-bottom: 12px;
+      }
+      .campo label {
+        font-size: 14px;
+      }
+      .campo input,
+      .campo select {
+        padding: 8px;
+        font-size: 15px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+      }
+      .duas-colunas {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      #btnSair {
+        padding: 6px 12px;
+        font-size: 13px;
+        background: #5f6368;
       }
     </style>
   </head>
@@ -58,6 +99,76 @@
           Conectado como <strong id="usuario"></strong> ·
           <button id="btnSair">Sair</button>
         </p>
+
+        <h2>Cadastro de escola</h2>
+        <form id="formEscola">
+          <div class="campo">
+            <label for="nome">Nome da escola</label>
+            <input id="nome" name="nome" required />
+          </div>
+          <div class="duas-colunas">
+            <div class="campo">
+              <label for="cidade">Cidade</label>
+              <input id="cidade" name="cidade" required />
+            </div>
+            <div class="campo">
+              <label for="uf">UF</label>
+              <select id="uf" name="uf">
+                <option>AC</option>
+                <option>AL</option>
+                <option>AP</option>
+                <option>AM</option>
+                <option>BA</option>
+                <option>CE</option>
+                <option>DF</option>
+                <option>ES</option>
+                <option>GO</option>
+                <option>MA</option>
+                <option>MT</option>
+                <option>MS</option>
+                <option>MG</option>
+                <option>PA</option>
+                <option>PB</option>
+                <option>PR</option>
+                <option>PE</option>
+                <option>PI</option>
+                <option>RJ</option>
+                <option>RN</option>
+                <option>RS</option>
+                <option>RO</option>
+                <option>RR</option>
+                <option>SC</option>
+                <option selected>SP</option>
+                <option>SE</option>
+                <option>TO</option>
+              </select>
+            </div>
+          </div>
+          <div class="duas-colunas">
+            <div class="campo">
+              <label for="rede">Rede</label>
+              <select id="rede" name="rede">
+                <option>Particular</option>
+                <option>Pública</option>
+              </select>
+            </div>
+            <div class="campo">
+              <label for="periodoLetivo">Período letivo</label>
+              <input id="periodoLetivo" name="periodoLetivo" type="number" min="2000" max="2100" required />
+            </div>
+          </div>
+          <div class="campo">
+            <label for="contato">Contato (telefone/e-mail)</label>
+            <input id="contato" name="contato" />
+          </div>
+          <div class="campo">
+            <label for="responsavel">Responsável</label>
+            <input id="responsavel" name="responsavel" />
+          </div>
+          <button type="submit" id="btnSalvarEscola">Cadastrar escola</button>
+        </form>
+        <p id="mensagemEscola" class="ok" hidden></p>
+
         <h2>Teste de leitura da planilha</h2>
         <div id="saida"></div>
       </div>
@@ -73,10 +184,15 @@
         signInWithPopup,
         signOut,
       } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+      import {
+        SPREADSHEET_ID,
+        definirAccessToken,
+        cadastrarEscola,
+      } from "./escolas.js";
 
-      // 1. Cole aqui o bloco firebaseConfig copiado do Firebase
+      // 1. Bloco firebaseConfig copiado do Firebase
       const firebaseConfig = {
-        apiKey: "AIzaSyAtjyna8r5nHQNx-BMNdDniRFRNLBsNbxU",
+        apiKey: "AIzaSyAtjynY8r5nHQNx-BMNdDniRFRLBsNbxU",
         authDomain: "acompanhamento-matematica.firebaseapp.com",
         projectId: "acompanhamento-matematica",
         storageBucket: "acompanhamento-matematica.firebasestorage.app",
@@ -84,18 +200,13 @@
         appId: "1:877047474778:web:3723006fa22bbb27254663",
       };
 
-      // 2. ID da planilha (trecho entre /d/ e /edit no link)
-      const SHEET_ID = "146PveT3YmaOlfuGvrMH5yjjEj0kRQtqr1bmNXcufAbw";
-
-      // 3. E-mails autorizados a usar o app
+      // 2. E-mails autorizados a usar o app (apenas barreira visual na tela)
       const EMAILS_PERMITIDOS = ["erik.proenca2011@gmail.com"];
 
       const app = initializeApp(firebaseConfig);
       const auth = getAuth(app);
       const provider = new GoogleAuthProvider();
-      provider.addScope(
-        "https://www.googleapis.com/auth/spreadsheets.readonly",
-      );
+      provider.addScope("https://www.googleapis.com/auth/spreadsheets");
 
       let accessToken = null; // fica só na memória da aba, não é salvo
 
@@ -114,6 +225,8 @@
         $("erro").textContent = "";
       }
 
+      $("periodoLetivo").value = new Date().getFullYear();
+
       $("btnEntrar").onclick = async () => {
         $("erro").textContent = "";
         try {
@@ -122,8 +235,8 @@
             await signOut(auth);
             return mostrarLogin("Este e-mail não tem acesso.");
           }
-          accessToken =
-            GoogleAuthProvider.credentialFromResult(result).accessToken;
+          accessToken = GoogleAuthProvider.credentialFromResult(result).accessToken;
+          definirAccessToken(accessToken);
           mostrarApp(result.user.email);
           await lerConfiguracoes();
         } catch (e) {
@@ -133,12 +246,43 @@
 
       $("btnSair").onclick = async () => {
         accessToken = null;
+        definirAccessToken(null);
         await signOut(auth);
         mostrarLogin();
       };
 
+      $("formEscola").onsubmit = async (evento) => {
+        evento.preventDefault();
+        const botao = $("btnSalvarEscola");
+        const mensagem = $("mensagemEscola");
+        botao.disabled = true;
+        mensagem.hidden = true;
+        mensagem.textContent = "";
+        $("erro").textContent = "";
+        try {
+          const escolaId = await cadastrarEscola({
+            nome: $("nome").value.trim(),
+            cidade: $("cidade").value.trim(),
+            uf: $("uf").value,
+            rede: $("rede").value,
+            contato: $("contato").value.trim(),
+            responsavel: $("responsavel").value.trim(),
+            periodoLetivo: $("periodoLetivo").value,
+          });
+          mensagem.textContent =
+            `Escola cadastrada (ID ${escolaId}) com 21 turmas padrão.`;
+          mensagem.hidden = false;
+          $("formEscola").reset();
+          $("periodoLetivo").value = new Date().getFullYear();
+        } catch (e) {
+          $("erro").textContent = e.message;
+        } finally {
+          botao.disabled = false;
+        }
+      };
+
       async function lerConfiguracoes() {
-        const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/Configuracoes!A1:C15`;
+        const url = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/Configuracoes!A1:C15`;
         const r = await fetch(url, {
           headers: { Authorization: "Bearer " + accessToken },
         });
