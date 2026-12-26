@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Acompanhamento de Matemática</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 0;
+        padding: 24px;
+        background: #f5f6f8;
+        color: #222;
+      }
+      .card {
+        background: #fff;
+        border-radius: 8px;
+        padding: 20px;
+        max-width: 720px;
+        margin: 0 auto;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+      }
+      button {
+        padding: 12px 18px;
+        font-size: 16px;
+        border: 0;
+        border-radius: 6px;
+        background: #1a73e8;
+        color: #fff;
+        cursor: pointer;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin-top: 12px;
+      }
+      td {
+        border: 1px solid #ddd;
+        padding: 6px;
+        font-size: 14px;
+      }
+      .erro {
+        color: #b00020;
+        min-height: 1em;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Acompanhamento de Matemática</h1>
+
+      <div id="login">
+        <button id="btnEntrar">Entrar com Google</button>
+      </div>
+
+      <div id="app" hidden>
+        <p>
+          Conectado como <strong id="usuario"></strong> ·
+          <button id="btnSair">Sair</button>
+        </p>
+        <h2>Teste de leitura da planilha</h2>
+        <div id="saida"></div>
+      </div>
+
+      <p id="erro" class="erro"></p>
+    </div>
+
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+      import {
+        getAuth,
+        GoogleAuthProvider,
+        signInWithPopup,
+        signOut,
+      } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+      // 1. Cole aqui o bloco firebaseConfig copiado do Firebase
+      const firebaseConfig = {
+        apiKey: "AIzaSyAtjyna8r5nHQNx-BMNdDniRFRNLBsNbxU",
+        authDomain: "acompanhamento-matematica.firebaseapp.com",
+        projectId: "acompanhamento-matematica",
+        storageBucket: "acompanhamento-matematica.firebasestorage.app",
+        messagingSenderId: "877047474778",
+        appId: "1:877047474778:web:3723006fa22bbb27254663",
+      };
+
+      // 2. ID da planilha (trecho entre /d/ e /edit no link)
+      const SHEET_ID = "146PveT3YmaOlfuGvrMH5yjjEj0kRQtqr1bmNXcufAbw";
+
+      // 3. E-mails autorizados a usar o app
+      const EMAILS_PERMITIDOS = ["erik.proenca2011@gmail.com"];
+
+      const app = initializeApp(firebaseConfig);
+      const auth = getAuth(app);
+      const provider = new GoogleAuthProvider();
+      provider.addScope(
+        "https://www.googleapis.com/auth/spreadsheets.readonly",
+      );
+
+      let accessToken = null; // fica só na memória da aba, não é salvo
+
+      const $ = (id) => document.getElementById(id);
+
+      function mostrarLogin(msg = "") {
+        $("login").hidden = false;
+        $("app").hidden = true;
+        $("erro").textContent = msg;
+      }
+
+      function mostrarApp(email) {
+        $("login").hidden = true;
+        $("app").hidden = false;
+        $("usuario").textContent = email;
+        $("erro").textContent = "";
+      }
+
+      $("btnEntrar").onclick = async () => {
+        $("erro").textContent = "";
+        try {
+          const result = await signInWithPopup(auth, provider);
+          if (!EMAILS_PERMITIDOS.includes(result.user.email)) {
+            await signOut(auth);
+            return mostrarLogin("Este e-mail não tem acesso.");
+          }
+          accessToken =
+            GoogleAuthProvider.credentialFromResult(result).accessToken;
+          mostrarApp(result.user.email);
+          await lerConfiguracoes();
+        } catch (e) {
+          mostrarLogin("Não foi possível entrar: " + e.message);
+        }
+      };
+
+      $("btnSair").onclick = async () => {
+        accessToken = null;
+        await signOut(auth);
+        mostrarLogin();
+      };
+
+      async function lerConfiguracoes() {
+        const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/Configuracoes!A1:C15`;
+        const r = await fetch(url, {
+          headers: { Authorization: "Bearer " + accessToken },
+        });
+
+        if (r.status === 401 || r.status === 403) {
+          return mostrarLogin(
+            "Sem permissão para ler a planilha. Entre novamente e confira se ela está com o seu e-mail.",
+          );
+        }
+        if (!r.ok) {
+          $("erro").textContent =
+            "Não consegui ler a planilha (código " +
+            r.status +
+            "). Confira o ID e se a Google Sheets API está ativa.";
+          return;
+        }
+
+        const dados = (await r.json()).values || [];
+        const saida = $("saida");
+        saida.innerHTML = "";
+        const tabela = document.createElement("table");
+        dados.forEach((linha) => {
+          const tr = document.createElement("tr");
+          linha.forEach((celula) => {
+            const td = document.createElement("td");
+            td.textContent = celula; // textContent evita injeção de HTML vindo da planilha
+            tr.appendChild(td);
+          });
+          tabela.appendChild(tr);
+        });
+        saida.appendChild(tabela);
+      }
+
+      // Ao abrir a página, se já existe sessão, pede novo login para autorizar a planilha
+      (async () => {
+        await auth.authStateReady();
+        if (auth.currentUser) {
+          if (EMAILS_PERMITIDOS.includes(auth.currentUser.email)) {
+            mostrarLogin("Entre novamente para autorizar o acesso à planilha.");
+          } else {
+            await signOut(auth);
+          }
+        }
+      })();
+    </script>
+  </body>
+</html>
